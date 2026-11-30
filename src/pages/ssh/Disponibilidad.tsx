@@ -84,7 +84,7 @@ export function TableroDisponibilidad({ fecha, edita, compacto = false }: { fech
       )}
       {nuevo && <EditorParte inicial={{ fecha, entrena: 'restricciones', pesas: 'restricciones' }} jugadores={jugadores} onCerrar={() => setNuevo(false)} onGuardado={() => { setNuevo(false); cargar(); }} />}
       {editando && (
-        <EditorParte inicial={{ perfil_id: editando.perfil_id, nombre_libre: editando.nombre_libre, fecha: fecha < editando.fecha ? editando.fecha : fecha, entrena: editando.entrena, pesas: editando.pesas, motivo: editando.motivo, restricciones: editando.restricciones, fecha_rechequeo: editando.fecha_rechequeo, juega_partido: editando.juega_partido ?? false }}
+        <EditorParte inicial={{ perfil_id: editando.perfil_id, nombre_libre: editando.nombre_libre, fecha: fecha < editando.fecha ? editando.fecha : fecha, entrena: editando.entrena, pesas: editando.pesas, motivo: editando.motivo, restricciones: editando.restricciones, fecha_rechequeo: editando.fecha_rechequeo, juega_partido: editando.juega_partido ?? null }}
           jugadores={jugadores} onCerrar={() => setEditando(null)} onGuardado={() => { setEditando(null); cargar(); }} />
       )}
     </div>

@@ -11,7 +11,7 @@ export type Estado = 'si' | 'no' | 'restricciones';
 export type Parte = {
   id: string; perfil_id: string | null; nombre_libre: string | null; fecha: string; motivo: string; entrena: Estado; pesas: Estado;
   restricciones: string | null; fecha_rechequeo: string | null; fecha_alta: string | null; creado_en: string;
-  juega_partido?: boolean | null;   // null = no se marcó (cuenta como «sin partido»)
+  juega_partido?: boolean | null;   // null = no se marcó
 };
 export const TXT_ESTADO: Record<Estado, string> = { si: 'Sí', no: 'No', restricciones: 'Con restricciones' };
 export const COLOR_ESTADO: Record<Estado, [string, string]> = { si: ['#E3F2EA', '#1F6B45'], no: ['#FBE3E6', '#8E1022'], restricciones: ['#FDF1E3', '#8A4B00'] };
@@ -50,8 +50,12 @@ export function usePartes(desde: string, perfil?: string) {
 // hasta que le den el alta. Si el rechequeo ya pasó, sigue igual pero marcado «⚠ rechequeo vencido».
 // Adaptado se divide en «con partido» (puede jugar, con minutos limitados) y «sin partido».
 export type Disp = 'fuera' | 'adaptado_partido' | 'adaptado_sin' | 'disponible';
-export const dispDe = (p: Parte): Disp => (p.entrena === 'no' ? 'fuera'
-  : p.entrena === 'restricciones' || p.pesas !== 'si' ? (p.juega_partido ? 'adaptado_partido' : 'adaptado_sin') : 'disponible');
+// «¿Puede jugar el partido?» vale siempre: no entrena pero juega → adaptado con partido; entrena y pesas normales pero no juega → adaptado sin partido.
+export const dispDe = (p: Parte): Disp => {
+  if (p.entrena === 'no') return p.juega_partido ? 'adaptado_partido' : 'fuera';
+  if (p.entrena === 'restricciones' || p.pesas !== 'si') return p.juega_partido ? 'adaptado_partido' : 'adaptado_sin';
+  return p.juega_partido === false ? 'adaptado_sin' : 'disponible';
+};
 export const DISP: Record<Disp, { nombre: string; corto: string; bg: string; fg: string }> = {
   disponible: { nombre: 'Disponibles', corto: 'Disponible', bg: '#EEF3FD', fg: '#1D3F8F' },
   adaptado_partido: { nombre: 'Adaptados con partido', corto: 'Adaptado · juega', bg: '#FDF1E3', fg: '#8A4B00' },
@@ -206,8 +210,11 @@ export function EditorParte({ inicial, jugadores, onCerrar, onGuardado }: {
   const [p, setP] = useState({
     perfil_id: inicial.nombre_libre ? LIBRE : inicial.perfil_id ?? '', nombre_libre: inicial.nombre_libre ?? '', fecha: inicial.fecha ?? hoyIso(), motivo: inicial.motivo ?? '',
     entrena: (inicial.entrena ?? 'si') as Estado, pesas: (inicial.pesas ?? 'si') as Estado, restricciones: inicial.restricciones ?? '',
-    juega_partido: !!inicial.juega_partido,
+    juega_partido: inicial.juega_partido ?? ((inicial.entrena ?? 'si') === 'si' && (inicial.pesas ?? 'si') === 'si'),
   });
+  // En un parte nuevo, mientras no toquen la casilla, «juega» sigue a «entrena y pesas normales».
+  const [partidoTocado, setPartidoTocado] = useState(!!inicial.id);
+  const cambiar = (c: { entrena?: Estado; pesas?: Estado }) => { const n = { ...p, ...c }; setP(partidoTocado ? n : { ...n, juega_partido: n.entrena === 'si' && n.pesas === 'si' }); };
   const [volver, setVolver] = useState(!!inicial.fecha_rechequeo);
   const [rechequeo, setRechequeo] = useState(inicial.fecha_rechequeo ?? iso(sumarDias(desdeIso(inicial.fecha ?? hoyIso()), 2)));
   const [error, setError] = useState('');
@@ -224,7 +231,7 @@ export function EditorParte({ inicial, jugadores, onCerrar, onGuardado }: {
       p_id: inicial.id ?? null, p_perfil: p.perfil_id === LIBRE ? null : p.perfil_id, p_nombre_libre: p.perfil_id === LIBRE ? p.nombre_libre.trim() : null, p_fecha: p.fecha, p_motivo: p.motivo.trim(), p_entrena: p.entrena, p_pesas: p.pesas,
       p_restricciones: conRestr ? p.restricciones.trim() || null : null, p_fecha_rechequeo: volver ? rechequeo : null,
     };
-    let { error } = await supabase.rpc('guardar_parte', { ...base, p_juega_partido: p.entrena === 'no' ? false : p.juega_partido });
+    let { error } = await supabase.rpc('guardar_parte', { ...base, p_juega_partido: p.juega_partido });
     if (error && /guardar_parte|juega_partido/.test(error.message) && /function|función|schema cache/i.test(error.message)) ({ error } = await supabase.rpc('guardar_parte', base));   // todavía sin el 031
     setGuardando(false);
     if (error) { setError(mensajeError(error)); return; }
@@ -255,14 +262,12 @@ export function EditorParte({ inicial, jugadores, onCerrar, onGuardado }: {
         <textarea id="parte-motivo" className="input" rows={3} maxLength={2000} value={p.motivo} onChange={(e) => setP({ ...p, motivo: e.target.value })}
           placeholder="Por ejemplo: molestia en isquio derecho después del partido" style={{ height: 'auto', padding: 10, resize: 'vertical' }} />
       </label>
-      <div className="field"><span>¿Entrena?</span><Opciones id="parte-entrena" valor={p.entrena} onCambio={(v) => setP({ ...p, entrena: v })} /></div>
-      <div className="field"><span>¿Pesas?</span><Opciones id="parte-pesas" valor={p.pesas} onCambio={(v) => setP({ ...p, pesas: v })} /></div>
-      {p.entrena !== 'no' && (p.entrena === 'restricciones' || p.pesas !== 'si') && (
-        <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
-          <input id="parte-partido" type="checkbox" checked={p.juega_partido} onChange={(e) => setP({ ...p, juega_partido: e.target.checked })} style={{ width: 18, height: 18 }} />
-          <span><strong>Puede jugar el partido</strong> <span className="small muted">(aunque sea con minutos limitados)</span></span>
-        </label>
-      )}
+      <div className="field"><span>¿Entrena?</span><Opciones id="parte-entrena" valor={p.entrena} onCambio={(v) => cambiar({ entrena: v })} /></div>
+      <div className="field"><span>¿Pesas?</span><Opciones id="parte-pesas" valor={p.pesas} onCambio={(v) => cambiar({ pesas: v })} /></div>
+      <label className="row" style={{ gap: 8, cursor: 'pointer' }}>
+        <input id="parte-partido" type="checkbox" checked={p.juega_partido} onChange={(e) => { setPartidoTocado(true); setP({ ...p, juega_partido: e.target.checked }); }} style={{ width: 18, height: 18 }} />
+        <span><strong>Puede jugar el partido</strong> <span className="small muted">(aunque sea con minutos limitados)</span></span>
+      </label>
       {conRestr && (
         <label className="field"><span>¿Qué restricciones? (opcional)</span>
           <input id="parte-restricciones" className="input" maxLength={1000} value={p.restricciones} onChange={(e) => setP({ ...p, restricciones: e.target.value })} placeholder="Por ejemplo: sin sprints ni saltos; tren superior libre" />
