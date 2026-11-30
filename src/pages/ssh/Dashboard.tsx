@@ -193,7 +193,11 @@ function Contenido({ datos, hoy, desde, hasta, ventana, elegidos, todos, idsEleg
   const prepMedia = prom(conDato.map((f) => f.prep.media));
   const tendencia = (k: Comp | 'preparacion') => [...antes(6).reverse(), dia].map((f) => prom(elegidos.map((j) => bueno(datos.dia(j.id, f), k))));
   const cargaMedia = prom(fila.map((f) => f.carga7));
-  const acwrMedio = prom(fila.map((f) => f.acwr));
+  // ACWR del grupo: carga de los últimos 7 días contra el promedio semanal de las últimas 4 semanas (medias por jugador)
+  const cronicaMedia = prom(fila.map((f) => (f.carga28 == null ? null : f.carga28 / 4)));
+  const acwrGrupo = cargaMedia != null && cronicaMedia ? cargaMedia / cronicaMedia : null;
+  const zona = acwrGrupo == null ? null : ZONAS.find((z) => acwrGrupo < z.hasta) ?? ZONAS[ZONAS.length - 1];
+  const miles = (n: number | null) => (n == null ? '—' : Math.round(n).toLocaleString('es-ES'));
   const semanas = Array.from({ length: 7 }, (_, s) => prom(elegidos.map((j) => suma(j.id, Array.from({ length: 7 }, (_, i) => iso(sumarDias(desdeIso(dia), -(s * 7 + i)))))))).reverse();
 
   // Disponibilidad del día
@@ -263,11 +267,21 @@ function Contenido({ datos, hoy, desde, hasta, ventana, elegidos, todos, idsEleg
         </section>
         <section aria-label="Carga semana" style={{ flex: '1 1 260px', minWidth: 0, background: '#B3122E', color: '#fff', borderRadius: 18, padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 6 }}>
           <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: 1, color: '#FFD9DF' }}>CARGA SEMANA</span>
-          <span style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}><span className="display" style={{ fontSize: 60, lineHeight: 1 }}>{fmt(cargaMedia, 0)}</span><span style={{ fontSize: 13, color: '#FFD9DF' }}>RPE × min</span></span>
+          <span style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}><span className="display" style={{ fontSize: 60, lineHeight: 1 }}>{miles(cargaMedia)}</span><span style={{ fontSize: 13, color: '#FFD9DF' }}>RPE × min</span></span>
           <span style={{ fontSize: 13, color: '#FFE7EA' }}>Media por jugador, últimos 7 días</span>
           <Linea vals={semanas} color="#FFFFFF" alto={48} etiqueta="Carga media de las últimas 7 semanas" />
-          <span style={{ marginTop: 'auto', display: 'flex', justifyContent: 'space-between', fontSize: 13, paddingTop: 8, borderTop: '1px solid rgba(255,255,255,.28)' }}><span>ACWR</span><strong>{fmt(acwrMedio, 2)}</strong></span>
-          <span style={{ fontSize: 11, color: '#FFD9DF' }}>Dato de contexto, sin semáforo</span>
+          <div style={{ marginTop: 'auto', paddingTop: 10, borderTop: '1px solid rgba(255,255,255,.28)', display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+              <span style={{ fontSize: 13 }}>ACWR <strong style={{ fontSize: 18 }}>{fmt(acwrGrupo, 2)}</strong></span>
+              {zona && <span className="pill acwr-zona" style={{ background: zona.color, color: zona.texto, fontSize: 12, fontWeight: 700 }}>{zona.nombre}</span>}
+            </span>
+            <BarraZonas valor={acwrGrupo} />
+            <span style={{ fontSize: 12.5, color: '#FFE7EA' }}>
+              Esta semana <strong style={{ color: '#fff' }}>{miles(cargaMedia)}</strong> vs promedio de 4 semanas <strong style={{ color: '#fff' }}>{miles(cronicaMedia)}</strong>
+              {cargaMedia != null && cronicaMedia ? <strong style={{ color: '#fff' }}> ({cargaMedia >= cronicaMedia ? '+' : '−'}{Math.round(Math.abs(cargaMedia / cronicaMedia - 1) * 100)} %)</strong> : null}
+            </span>
+            <span style={{ fontSize: 11, color: '#FFD9DF' }}>Cortes de referencia 0,8 · 1,3 · 1,5: son orientativos. Los días sin entrenar cuentan como cero.</span>
+          </div>
         </section>
       </div>
 
@@ -383,6 +397,30 @@ function Contenido({ datos, hoy, desde, hasta, ventana, elegidos, todos, idsEleg
         <span className="xs muted">«—» = no contestó: no cuenta como cero. Esfuerzo = RPE × minutos del día, se va llenando a medida que cargan el RPE (en rojo si el RPE es 9 o más). Todas las escalas de wellness van de 1 a 5 con 5 = mejor. La carga de 7 días se marca cuando supera en 30 % su promedio semanal de las últimas 4 semanas. Tocá un nombre para ver solo a ese jugador.</span>
       </section>
     </>
+  );
+}
+
+// ---------- Zonas del ACWR ----------
+const ZONAS = [
+  { hasta: 0.8, nombre: 'Carga baja', color: '#BFD3FF', texto: '#16307A' },
+  { hasta: 1.3, nombre: 'Zona habitual', color: '#FFFFFF', texto: '#16181D' },
+  { hasta: 1.5, nombre: 'Subida fuerte', color: '#FFC870', texto: '#5A3300' },
+  { hasta: Infinity, nombre: 'Pico', color: '#16181D', texto: '#FFFFFF' },
+];
+function BarraZonas({ valor }: { valor: number | null }) {
+  const MAX = 2;   // la barra va de 0 a 2; más de 2 queda en el borde
+  const pos = valor == null ? null : Math.min(valor, MAX) / MAX * 100;
+  let desde = 0;
+  return (
+    <div role="img" aria-label={valor == null ? 'Sin datos de ACWR' : `ACWR ${fmt(valor, 2)} en la barra de zonas`} style={{ position: 'relative', paddingTop: 9 }}>
+      {pos != null && <span aria-hidden="true" style={{ position: 'absolute', top: 0, left: `calc(${pos}% - 6px)`, width: 0, height: 0, borderLeft: '6px solid transparent', borderRight: '6px solid transparent', borderTop: '8px solid #fff' }} />}
+      <div style={{ display: 'flex', height: 10, borderRadius: 5, overflow: 'hidden', boxShadow: '0 0 0 1px rgba(255,255,255,.35)' }}>
+        {ZONAS.map((z) => { const ancho = (Math.min(z.hasta, MAX) - desde) / MAX * 100; desde = Math.min(z.hasta, MAX); return <span key={z.nombre} title={z.nombre} style={{ width: `${ancho}%`, background: z.color }} />; })}
+      </div>
+      <div style={{ position: 'relative', height: 14, fontSize: 10.5, color: '#FFD9DF' }}>
+        {[0.8, 1.3, 1.5].map((c) => <span key={c} style={{ position: 'absolute', left: `${c / MAX * 100}%`, transform: 'translateX(-50%)' }}>{String(c).replace('.', ',')}</span>)}
+      </div>
+    </div>
   );
 }
 
