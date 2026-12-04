@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase, mensajeError } from '../../lib/supabase';
-import { desdeIso, hoyIso, iso, sumarDias } from '../../lib/calendario';
+import { desdeIso, fechaLarga, hoyIso, iso, sumarDias } from '../../lib/calendario';
 import { diasEntre, fmt, type Datos, type Dia } from '../../lib/carga';
 import { useDatos, Cargando } from './comun';
 import { useAlertasRecientes } from './Alertas';
 import { DISP, TextoRechequeo, vencido, PillEstado, PillPartido, dispDe, usePartes, vigentes, type Disp, type Parte } from './Fisio';
 import Dialogo from '../../components/Dialogo';
+import FichaJugador from './Ficha';
 
 // Dashboard del Sports Science Hub: una sola vista que junta Wellness, Sesión, Semana y Jugador.
 // · Se filtra por jugadores (casillas: todos, grupos o nombres) y todo se recalcula con esa selección.
@@ -33,7 +34,7 @@ function tono(dif: number | null): [string, string] {
   if (dif <= -1) return ['#F4C7CE', '#7A0E1F'];
   if (dif <= -0.5) return ['#FBE2C2', '#7A4100'];
   if (dif >= 0.5) return ['#D6E3FA', '#1D3F8F'];
-  return ['#F1EFEA', '#16181D'];
+  return ['#E2F2E7', '#1F5130'];
 }
 const difTexto = (h: number | null, m: number | null) => {
   if (h == null || m == null) return '';
@@ -41,27 +42,23 @@ const difTexto = (h: number | null, m: number | null) => {
   return Math.abs(d) < 0.05 ? '= su media' : `${d < 0 ? '↓' : '↑'} ${fmt(Math.abs(d), 1)} vs su media`;
 };
 
-function Linea({ vals, color, alto = 48, etiqueta }: { vals: (number | null)[]; color: string; alto?: number; etiqueta: string }) {
-  const v = vals.filter((x): x is number => x != null);
-  if (v.length < 2) return <div style={{ height: alto }} />;
-  const mn = Math.min(...v), mx = Math.max(...v), r = mx - mn || 1;
-  const pts = vals.map((x, i) => (x == null ? null : `${(i * 240 / (vals.length - 1)).toFixed(1)},${(alto - 4 - (x - mn) / r * (alto - 8)).toFixed(1)}`)).filter(Boolean).join(' ');
-  return <svg role="img" aria-label={etiqueta} viewBox={`0 0 240 ${alto}`} width="100%" height={alto} preserveAspectRatio="none"><polyline points={pts} fill="none" stroke={color} strokeWidth={2.6} strokeLinejoin="round" strokeLinecap="round" /></svg>;
-}
-
 export default function PestanaDashboard({ edita }: { edita: boolean }) {
   const hoy = hoyIso();
   const [periodo, setPeriodo] = useState<'7' | '14' | '28' | 'temp' | 'fechas'>('14');
   const [rango, setRango] = useState({ desde: iso(sumarDias(desdeIso(hoy), -13)), hasta: hoy });
   const [ventana, setVentana] = useState<number>(7);
   const [otraVentana, setOtraVentana] = useState(false);
-  const desde = periodo === 'fechas' ? rango.desde : periodo === 'temp' ? inicioTemporada(hoy) : iso(sumarDias(desdeIso(hoy), -(Number(periodo) - 1)));
-  const hasta = periodo === 'fechas' ? rango.hasta : hoy;
+  // Día que se mira (como en «Día»): con las flechas se ve cómo estaba el dashboard otro día
+  const [ancla, setAncla] = useState(hoy);
+  const fin = ancla > hoy ? hoy : ancla;
+  const desde = periodo === 'fechas' ? rango.desde : periodo === 'temp' ? inicioTemporada(fin) : iso(sumarDias(desdeIso(fin), -(Number(periodo) - 1)));
+  const hasta = periodo === 'fechas' ? rango.hasta : fin;
+  const mover = (n: number) => { const f = iso(sumarDias(desdeIso(fin), n)); setAncla(f > hoy ? hoy : f); };
   // Se cargan 90 días antes del período: alcanza para las medias, la carga de 7 semanas y el ACWR.
   const { datos, error } = useDatos(desde, hasta);
   const [sel, setSel] = useState<string[] | null>(null);   // null = todos
   const [resaltado, setResaltado] = useState<string | null>(null);
-  const { lista: alertas } = useAlertasRecientes(2);
+  const { lista: alertas } = useAlertasRecientes(120);
   const { lista: partes, cargar: cargarPartes } = usePartes(iso(sumarDias(desdeIso(hoy), -365)));
   const [lista, setLista] = useState<null | Disp>(null);
 
@@ -71,6 +68,17 @@ export default function PestanaDashboard({ edita }: { edita: boolean }) {
 
   return (
     <div className="stack" style={{ gap: 16 }}>
+      {periodo !== 'fechas' && (
+        <div className="row" style={{ justifyContent: 'space-between', gap: 10 }}>
+          <strong style={{ fontSize: 16 }}>{fin === hoy ? 'Hoy · ' : ''}{fechaLarga(fin)}</strong>
+          <div className="row" style={{ gap: 6 }}>
+            <button type="button" className="btn" style={{ width: 44, padding: 0 }} aria-label="Día anterior" onClick={() => mover(-1)}>‹</button>
+            <label><span className="sr-only">Fecha</span><input id="dash-fecha" className="input" type="date" value={fin} max={hoy} onChange={(e) => e.target.value && setAncla(e.target.value)} style={{ width: 170 }} /></label>
+            <button type="button" className="btn" style={{ width: 44, padding: 0 }} aria-label="Día siguiente" disabled={fin >= hoy} onClick={() => mover(1)}>›</button>
+            <button type="button" className="btn" disabled={fin === hoy} onClick={() => setAncla(hoy)}>Hoy</button>
+          </div>
+        </div>
+      )}
       <section className="card" aria-label="Filtros" style={{ padding: '12px 14px', display: 'flex', flexWrap: 'wrap', alignItems: 'flex-end', gap: 14, position: 'relative', zIndex: 5 }}>
         <SelectorJugadores datos={datos} sel={sel} onCambio={(s) => { setSel(s); setResaltado(null); }} />
         <div className="field" style={{ gap: 4 }}>
@@ -105,7 +113,7 @@ export default function PestanaDashboard({ edita }: { edita: boolean }) {
       )}
 
       {lista && datos && (
-        <ListaDisponibilidad tipo={lista} hoy={hoy} edita={edita} partes={partes ?? []} elegidos={elegidos} todosElegidos={sel == null}
+        <ListaDisponibilidad tipo={lista} hoy={hasta < hoy ? hasta : hoy} edita={edita} partes={partes ?? []} elegidos={elegidos} todosElegidos={sel == null}
           onCerrar={() => setLista(null)} onCambio={cargarPartes} />
       )}
     </div>
@@ -136,32 +144,37 @@ function SelectorJugadores({ datos, sel, onCambio }: { datos: Datos | null; sel:
         {resumen}<span aria-hidden="true">▾</span>
       </button>
       {abierto && datos && (
-        <div role="dialog" aria-label="Elegir jugadores" style={{ position: 'absolute', top: '100%', left: 0, marginTop: 6, width: 300, maxHeight: 420, overflowY: 'auto', background: '#fff', border: '1px solid var(--line)', borderRadius: 14, boxShadow: '0 12px 32px rgba(22,24,29,.18)', padding: 10, display: 'flex', flexDirection: 'column', gap: 2, zIndex: 20 }}>
+        <div role="dialog" aria-label="Elegir jugadores" style={{ position: 'absolute', top: '100%', left: 0, marginTop: 6, width: 330, maxHeight: 440, overflowY: 'auto', background: '#fff', border: '1px solid var(--line)', borderRadius: 14, boxShadow: '0 12px 32px rgba(22,24,29,.18)', padding: 10, display: 'flex', flexDirection: 'column', gap: 2, zIndex: 20 }}>
           <span className="xs muted" style={{ fontWeight: 700, padding: '4px 6px', letterSpacing: 0.5 }}>GRUPOS</span>
           <Casilla texto="Todos" extra={String(ids.length)} fuerte marcado={actual.length === ids.length} onCambio={() => fijar(actual.length === ids.length ? [] : ids)} />
           {datos.grupos.map((g) => {
             const miembros = todos.filter((j) => j.grupos.includes(g.id)).map((j) => j.id);
             if (!miembros.length) return null;
             const dentro = miembros.every((m) => actual.includes(m));
-            return <Casilla key={g.id} texto={g.nombre} extra={String(miembros.length)} fuerte marcado={dentro}
+            return <Casilla key={g.id} texto={g.nombre} extra={String(miembros.length)} fuerte marcado={dentro} onSolo={() => { fijar(miembros); setAbierto(false); }}
               onCambio={() => fijar(dentro ? actual.filter((a) => !miembros.includes(a)) : [...actual, ...miembros.filter((m) => !actual.includes(m))])} />;
           })}
           <span className="xs muted" style={{ fontWeight: 700, padding: '8px 6px 4px', letterSpacing: 0.5, borderTop: '1px solid var(--line-soft)', marginTop: 4 }}>JUGADORES</span>
           {todos.map((j) => {
             const on = actual.includes(j.id);
-            return <Casilla key={j.id} texto={j.nombre} marcado={on} onCambio={() => fijar(on ? actual.filter((a) => a !== j.id) : [...actual, j.id])} />;
+            return <Casilla key={j.id} texto={j.nombre} marcado={on} onSolo={() => { fijar([j.id]); setAbierto(false); }} onCambio={() => fijar(on ? actual.filter((a) => a !== j.id) : [...actual, j.id])} />;
           })}
         </div>
       )}
     </div>
   );
 }
-function Casilla({ texto, extra, marcado, fuerte, onCambio }: { texto: string; extra?: string; marcado: boolean; fuerte?: boolean; onCambio: () => void }) {
+// Casilla para ir sumando + botón «solo» para quedarse únicamente con ese jugador (o grupo)
+function Casilla({ texto, extra, marcado, fuerte, onCambio, onSolo }: { texto: string; extra?: string; marcado: boolean; fuerte?: boolean; onCambio: () => void; onSolo?: () => void }) {
   return (
-    <label style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 36, padding: '0 6px', borderRadius: 8, fontWeight: fuerte ? 600 : 400, cursor: 'pointer' }}>
-      <input type="checkbox" checked={marcado} onChange={onCambio} style={{ width: 18, height: 18 }} />{texto}
-      {extra && <span className="xs muted" style={{ marginLeft: 'auto', fontWeight: 400 }}>{extra}</span>}
-    </label>
+    <div className="casilla-fila" style={{ display: 'flex', alignItems: 'center', gap: 6, borderRadius: 8 }}>
+      <label style={{ flex: 1, minWidth: 0, display: 'flex', alignItems: 'center', gap: 10, minHeight: 36, padding: '0 6px', fontWeight: fuerte ? 600 : 400, cursor: 'pointer' }}>
+        <input type="checkbox" checked={marcado} onChange={onCambio} style={{ width: 18, height: 18, flex: 'none' }} />
+        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{texto}</span>
+        {extra && <span className="xs muted" style={{ marginLeft: 'auto', fontWeight: 400 }}>{extra}</span>}
+      </label>
+      {onSolo && <button type="button" className="btn-solo" onClick={onSolo} aria-label={`Ver solo ${texto}`} title={`Ver solo ${texto}`}>solo</button>}
+    </div>
   );
 }
 
@@ -177,6 +190,7 @@ function Contenido({ datos, hoy, desde, hasta, ventana, elegidos, todos, idsEleg
   const media = (p: string, k: Comp | 'preparacion') => { const xs = antes(ventana).map((f) => bueno(datos.dia(p, f), k)).filter((x): x is number => x != null); return xs.length >= 3 ? xs.reduce((a, b) => a + b, 0) / xs.length : null; };
   const suma = (p: string, fechas: string[]) => { const xs = fechas.map((f) => datos.dia(p, f).esfuerzo).filter((x): x is number => x != null); return xs.length ? xs.reduce((a, b) => a + b, 0) : null; };
 
+  const uno = elegidos.length === 1 ? elegidos[0] : null;   // un solo jugador: el dashboard es su ficha
   const fila = useMemo(() => elegidos.map((j) => {
     const d = datos.dia(j.id, dia);
     const comps = COMPONENTES.map((c) => ({ hoy: bueno(d, c.k), media: media(j.id, c.k) }));
@@ -195,7 +209,7 @@ function Contenido({ datos, hoy, desde, hasta, ventana, elegidos, todos, idsEleg
   const reparto = [
     { k: 'muy', nombre: 'Muy por debajo de su media', color: '#F2546E', js: [] as string[] },
     { k: 'algo', nombre: 'Algo por debajo', color: '#F5A65B', js: [] as string[] },
-    { k: 'media', nombre: 'En su media', color: '#C9CBD0', js: [] as string[] },
+    { k: 'media', nombre: 'En su media', color: '#7BC99A', js: [] as string[] },
     { k: 'mejor', nombre: 'Mejor que su media', color: '#7FA8FF', js: [] as string[] },
     { k: 'sin', nombre: 'No contestó', color: '#4A4E57', js: [] as string[] },
   ];
@@ -209,7 +223,6 @@ function Contenido({ datos, hoy, desde, hasta, ventana, elegidos, todos, idsEleg
     const vs = elegidos.map((j) => bueno(datos.dia(j.id, f), 'preparacion')).filter((x): x is number => x != null);
     return { f, v: vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null, n: vs.length };
   });
-  const tendencia = (k: Comp | 'preparacion') => [...antes(6).reverse(), dia].map((f) => prom(elegidos.map((j) => bueno(datos.dia(j.id, f), k))));
   const cargaMedia = prom(fila.map((f) => f.carga7));
   // ACWR del grupo: carga de los últimos 7 días contra el promedio semanal de las últimas 4 semanas (medias por jugador)
   const cronicaMedia = prom(fila.map((f) => (f.carga28 == null ? null : f.carga28 / 4)));
@@ -281,8 +294,8 @@ function Contenido({ datos, hoy, desde, hasta, ventana, elegidos, todos, idsEleg
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
             {COMPONENTES.map((c, i) => <Tarjeta key={c.k} c={c} i={i} />)}
           </div>
-          <div className="row" style={{ gap: 16, alignItems: 'stretch', marginTop: 4 }}>
-            <Reparto grupos={reparto} />
+          <div className="prep-abajo" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 18, alignItems: 'stretch', marginTop: 4, paddingTop: 12, borderTop: '1px solid #2E3138' }}>
+            <Reparto grupos={reparto} titulo={uno ? `CÓMO ESTÁ ${uno.nombre.toUpperCase()} ${dia === hoy ? 'HOY' : ddmm(dia)}` : `CÓMO ESTÁ EL GRUPO ${dia === hoy ? 'HOY' : ddmm(dia)}`} />
             <Tendencia14 dias={ultimos14} hoyLabel={dia === hoy ? 'hoy' : ddmm(dia)} />
           </div>
         </section>
@@ -290,7 +303,7 @@ function Contenido({ datos, hoy, desde, hasta, ventana, elegidos, todos, idsEleg
           <span style={{ fontSize: 13, fontWeight: 700, letterSpacing: 1, color: '#FFD9DF' }}>CARGA SEMANA</span>
           <span style={{ display: 'flex', alignItems: 'baseline', gap: 8 }}><span className="display" style={{ fontSize: 60, lineHeight: 1 }}>{miles(cargaMedia)}</span><span style={{ fontSize: 13, color: '#FFD9DF' }}>RPE × min</span></span>
           <span style={{ fontSize: 13, color: '#FFE7EA' }}>Media por jugador, últimos 7 días</span>
-          <Linea vals={semanas} color="#FFFFFF" alto={48} etiqueta="Carga media de las últimas 7 semanas" />
+          <BarrasSemanas vals={semanas} fin={dia} />
           <div style={{ marginTop: 'auto', paddingTop: 10, borderTop: '1px solid rgba(255,255,255,.28)', display: 'flex', flexDirection: 'column', gap: 6 }}>
             <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
               <span style={{ fontSize: 13 }}>ACWR <strong style={{ fontSize: 18 }}>{fmt(acwrGrupo, 2)}</strong></span>
@@ -382,11 +395,12 @@ function Contenido({ datos, hoy, desde, hasta, ventana, elegidos, todos, idsEleg
         <div className="row xs muted" style={{ gap: 14 }}><span className="row" style={{ gap: 5 }}><span style={{ width: 11, height: 11, borderRadius: 3, background: '#16181D' }} />Entrenamiento</span><span className="row" style={{ gap: 5 }}><span style={{ width: 11, height: 11, borderRadius: 3, background: 'var(--accent)' }} />Partido</span></div>
       </section>
 
+      {uno ? <FichaUno datos={datos} j={uno} desde={desde} dia={dia} hoy={hoy} /> : (
       <section className="card" aria-label="Jugadores" style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
           <strong style={{ fontSize: 17 }}>Jugadores de tu selección · {dia === hoy ? 'hoy' : ddmm(dia)}</strong>
           <span className="row xs" style={{ gap: 10, color: '#3F444D' }}>
-            {([['#F4C7CE', 'Muy por debajo de su media'], ['#FBE2C2', 'Algo por debajo'], ['#F1EFEA', 'En su media'], ['#D6E3FA', 'Mejor que su media']] as const).map(([c, t]) => <span key={t} className="row" style={{ gap: 5 }}><span style={{ width: 13, height: 13, borderRadius: 4, background: c }} />{t}</span>)}
+            {([['#F4C7CE', 'Muy por debajo de su media'], ['#FBE2C2', 'Algo por debajo'], ['#E2F2E7', 'En su media'], ['#D6E3FA', 'Mejor que su media']] as const).map(([c, t]) => <span key={t} className="row" style={{ gap: 5 }}><span style={{ width: 13, height: 13, borderRadius: 4, background: c }} />{t}</span>)}
           </span>
         </div>
         <div className="table-wrap">
@@ -417,29 +431,112 @@ function Contenido({ datos, hoy, desde, hasta, ventana, elegidos, todos, idsEleg
         </div>
         <span className="xs muted">«—» = no contestó: no cuenta como cero. Esfuerzo = RPE × minutos del día, se va llenando a medida que cargan el RPE (en rojo si el RPE es 9 o más). Todas las escalas de wellness van de 1 a 5 con 5 = mejor. La carga de 7 días se marca cuando supera en 30 % su promedio semanal de las últimas 4 semanas. Tocá un nombre para ver solo a ese jugador.</span>
       </section>
+      )}
     </>
   );
 }
 
-// ---------- Preparación: reparto del grupo y últimos 14 días ----------
-function Reparto({ grupos }: { grupos: { k: string; nombre: string; color: string; js: string[] }[] }) {
-  const total = grupos.reduce((a, g) => a + g.js.length, 0);
+// ---------- Un solo jugador: su evolución en el período + ficha ----------
+function FichaUno({ datos, j, desde, dia, hoy }: { datos: Datos; j: Datos['jugadores'][number]; desde: string; dia: string; hoy: string }) {
+  const fechas = diasEntre(desde, dia);
+  const serie = (k: Comp | 'preparacion') => fechas.map((f) => ({ f, v: bueno(datos.dia(j.id, f), k) }));
+  const graficos: { k: Comp | 'preparacion'; nombre: string; escala: string }[] = [{ k: 'preparacion', nombre: 'Preparación', escala: 'promedio de las cuatro' }, ...COMPONENTES];
   return (
-    <div style={{ flex: '1 1 220px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
-      <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.8, color: '#C9CBD0' }}>CÓMO ESTÁ EL GRUPO HOY</span>
-      <div role="img" aria-label={grupos.map((g) => `${g.nombre}: ${g.js.length}`).join(', ')} style={{ display: 'flex', height: 14, borderRadius: 7, overflow: 'hidden', background: '#2A2D33' }}>
+    <>
+      <section className="card" aria-label={`Evolución de ${j.nombre}`} style={{ padding: '14px 16px', display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
+          <strong style={{ fontSize: 17 }}>Evolución de {j.nombre}</strong>
+          <span className="xs muted">Del {ddmm(desde)} al {dia === hoy ? 'hoy' : ddmm(dia)} · 1 a 5, 5 = mejor</span>
+        </div>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: 12 }}>
+          {graficos.map((g) => <MiniSerie key={g.k} titulo={g.nombre} escala={g.escala} datos={serie(g.k)} fuerte={g.k === 'preparacion'} />)}
+        </div>
+        <span className="xs muted">La línea punteada es su media en el período. Los puntos rojos, los días por debajo de esa media. «—» = no contestó (no cuenta como cero).</span>
+      </section>
+      <FichaJugador perfil={j.id} desde={desde} hasta={dia} />
+    </>
+  );
+}
+function MiniSerie({ titulo, escala, datos, fuerte }: { titulo: string; escala: string; datos: { f: string; v: number | null }[]; fuerte?: boolean }) {
+  const W = 300, H = 120, izq = 22, der = 8, arr = 16, abj = 18;
+  const vals = datos.map((d) => d.v).filter((v): v is number => v != null);
+  const media = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+  const ult = [...datos].reverse().find((d) => d.v != null);
+  const x = (i: number) => izq + (datos.length === 1 ? (W - izq - der) / 2 : i * (W - izq - der) / (datos.length - 1));
+  const y = (v: number) => arr + (5 - v) / 4 * (H - arr - abj);
+  const tramos: string[] = []; let act: string[] = [];
+  datos.forEach((d, i) => { if (d.v != null) act.push(`${x(i).toFixed(1)},${y(d.v).toFixed(1)}`); else if (act.length) { tramos.push(act.join(' ')); act = []; } });
+  if (act.length) tramos.push(act.join(' '));
+  const color = fuerte ? '#B3122E' : '#16181D';
+  return (
+    <div style={{ border: '1px solid var(--line-soft)', borderRadius: 12, padding: '10px 12px', display: 'flex', flexDirection: 'column', gap: 2, background: fuerte ? '#FFF7F8' : '#fff' }}>
+      <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline', gap: 6 }}>
+        <strong style={{ fontSize: 14 }}>{titulo}</strong>
+        <span className="xs muted">{escala}</span>
+      </div>
+      <div className="row" style={{ gap: 10, alignItems: 'baseline' }}>
+        <span className="display" style={{ fontSize: 26, color }}>{ult ? fmt(ult.v, 1) : '—'}</span>
+        <span className="xs muted">{ult ? `último dato (${ddmm(ult.f)})` : 'sin respuestas'}{media != null ? ` · media ${fmt(media, 1)}` : ''}</span>
+      </div>
+      <svg role="img" aria-label={`${titulo}: ${datos.map((d) => `${ddmm(d.f)} ${d.v == null ? 'sin dato' : fmt(d.v, 1)}`).join(', ')}`} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block' }}>
+        {[1, 2, 3, 4, 5].map((v) => <g key={v}><line x1={izq} x2={W - der} y1={y(v)} y2={y(v)} stroke="#EEECE7" /><text x={izq - 6} y={y(v) + 3.5} textAnchor="end" fontSize={10} fill="#9A978F">{v}</text></g>)}
+        {media != null && <line x1={izq} x2={W - der} y1={y(media)} y2={y(media)} stroke="#9A978F" strokeDasharray="4 4" />}
+        {tramos.map((t, i) => <polyline key={i} points={t} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" />)}
+        {datos.map((d, i) => d.v != null && (
+          <circle key={d.f} cx={x(i)} cy={y(d.v)} r={datos.length > 40 ? 2 : 3.2} fill={media != null && d.v - media <= -0.5 ? '#D23C4E' : color}>
+            <title>{`${ddmm(d.f)}: ${fmt(d.v, 1)}`}</title>
+          </circle>
+        ))}
+        <text x={izq} y={H - 3} fontSize={10} fill="#9A978F">{datos.length ? ddmm(datos[0].f) : ''}</text>
+        <text x={W - der} y={H - 3} fontSize={10} fill="#9A978F" textAnchor="end">{datos.length ? ddmm(datos[datos.length - 1].f) : ''}</text>
+      </svg>
+    </div>
+  );
+}
+
+// ---------- Preparación: reparto del grupo y últimos 14 días ----------
+function Reparto({ grupos, titulo }: { grupos: { k: string; nombre: string; color: string; js: string[] }[]; titulo: string }) {
+  const total = grupos.reduce((a, g) => a + g.js.length, 0);
+  const max = Math.max(1, ...grupos.map((g) => g.js.length));
+  return (
+    <div style={{ minWidth: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>
+      <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.8, color: '#C9CBD0' }}>{titulo}</span>
+      <div role="img" aria-label={grupos.map((g) => `${g.nombre}: ${g.js.length}`).join(', ')} style={{ display: 'flex', height: 18, borderRadius: 9, overflow: 'hidden', background: '#2A2D33' }}>
         {total > 0 && grupos.filter((g) => g.js.length).map((g) => <span key={g.k} title={`${g.nombre}: ${g.js.join(', ')}`} style={{ width: `${g.js.length / total * 100}%`, background: g.color }} />)}
       </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-around', gap: 6 }}>
         {grupos.map((g) => (
-          <span key={g.k} title={g.js.join(', ')} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: g.js.length ? '#E4E5E8' : '#7D818A' }}>
-            <span style={{ width: 10, height: 10, borderRadius: 3, background: g.color, flex: 'none' }} />
-            <span style={{ flex: 1 }}>{g.nombre}</span>
-            <strong style={{ fontVariantNumeric: 'tabular-nums', color: g.js.length ? '#fff' : '#7D818A' }}>{g.js.length}</strong>
-          </span>
+          <div key={g.k} title={g.js.join(', ')} style={{ display: 'grid', gridTemplateColumns: '12px minmax(120px, 1.3fr) 1fr 28px', alignItems: 'center', gap: 10, fontSize: 13.5, color: g.js.length ? '#E4E5E8' : '#7D818A' }}>
+            <span style={{ width: 12, height: 12, borderRadius: 3, background: g.color }} />
+            <span>{g.nombre}</span>
+            <span style={{ height: 8, borderRadius: 4, background: '#2A2D33', overflow: 'hidden' }}><span style={{ display: 'block', height: '100%', width: `${g.js.length / max * 100}%`, background: g.color }} /></span>
+            <strong style={{ textAlign: 'right', fontSize: 16, fontVariantNumeric: 'tabular-nums', color: g.js.length ? '#fff' : '#7D818A' }}>{g.js.length}</strong>
+          </div>
         ))}
       </div>
-      <span style={{ fontSize: 11, color: '#9DA1A8' }}>Cada jugador comparado con su propia media. Pasá el dedo o el mouse para ver los nombres.</span>
+      <span style={{ fontSize: 11, color: '#9DA1A8' }}>Cada jugador comparado con su propia media. Pasá el dedo o el mouse por una fila para ver los nombres.</span>
+    </div>
+  );
+}
+
+// Carga media por jugador de las últimas 7 semanas, en barras con su valor (la última es esta semana)
+function BarrasSemanas({ vals, fin }: { vals: (number | null)[]; fin: string }) {
+  const max = Math.max(1, ...vals.map((v) => v ?? 0));
+  const etiqueta = (i: number) => (i === vals.length - 1 ? 'Esta' : ddmm(iso(sumarDias(desdeIso(fin), -(vals.length - 1 - i) * 7 - 6))));
+  return (
+    <div style={{ flex: '1 1 auto', minHeight: 120, display: 'flex', flexDirection: 'column', gap: 4, marginTop: 6 }}>
+      <span style={{ fontSize: 11.5, color: '#FFD9DF' }}>Últimas 7 semanas</span>
+      <div role="img" aria-label={`Carga media de las últimas 7 semanas: ${vals.map((v) => (v == null ? 'sin datos' : Math.round(v))).join(', ')}`} style={{ flex: 1, display: 'flex', alignItems: 'flex-end', gap: 6, minHeight: 80 }}>
+        {vals.map((v, i) => (
+          <div key={i} style={{ flex: 1, height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', gap: 3 }}>
+            <span style={{ fontSize: 10.5, fontWeight: i === vals.length - 1 ? 700 : 500, color: '#fff', whiteSpace: 'nowrap' }}>{v == null ? '—' : v >= 1000 ? `${fmt(v / 1000, 1)}k` : Math.round(v)}</span>
+            <div style={{ width: '100%', maxWidth: 30, borderRadius: '4px 4px 0 0', height: v ? `${Math.max(4, v / max * 100)}%` : 2, background: i === vals.length - 1 ? '#FFFFFF' : 'rgba(255,255,255,.45)' }} />
+          </div>
+        ))}
+      </div>
+      <div style={{ display: 'flex', gap: 6 }}>
+        {vals.map((_, i) => <span key={i} style={{ flex: 1, textAlign: 'center', fontSize: 10, color: i === vals.length - 1 ? '#fff' : '#FFD9DF', fontWeight: i === vals.length - 1 ? 700 : 400 }}>{etiqueta(i)}</span>)}
+      </div>
     </div>
   );
 }

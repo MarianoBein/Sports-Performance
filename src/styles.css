@@ -188,3 +188,8 @@ button.org-item:hover { background: #F1EFEA; }
 .historial-tabla tr:first-child td { color: var(--muted); font-size: 14px; }
 @media (max-width: 760px) { .reloj-historial { bottom: calc(86px + env(safe-area-inset-bottom)); right: 16px; } }
 @media (max-width: 480px) { .disp-cajas { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }
+
+/* Dashboard: botón «solo» del filtro de jugadores */
+.btn-solo { flex: none; height: 28px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--line); background: #fff; color: var(--ink); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.btn-solo:hover, .btn-solo:focus-visible { background: var(--ink); color: #fff; border-color: var(--ink); }
+.casilla-fila:hover { background: var(--bg); }

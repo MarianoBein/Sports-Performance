@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { supabase, mensajeError } from '../../lib/supabase';
 import { desdeIso, fechaLarga, hoyIso, iso, sumarDias } from '../../lib/calendario';
-import { PillEstado, PillPartido, usePartes } from './Fisio';
+import { DISP, PillEstado, PillPartido, dispDe, usePartes, vigentes, type Disp } from './Fisio';
+import { diasEntre } from '../../lib/carga';
 
 // Ficha del jugador: entrenamientos de campo, partidos, sesiones de pesas, faltas e historial de partes de fisio.
 type Ficha = {
@@ -14,10 +15,11 @@ const ddmm = (f: string) => { const d = desdeIso(f); return `${d.getDate()}/${d.
 // La temporada arranca el 1 de agosto
 const inicioTemporada = (hoy: string) => { const d = desdeIso(hoy); const a = d.getMonth() >= 7 ? d.getFullYear() : d.getFullYear() - 1; return `${a}-08-01`; };
 
-export default function FichaJugador({ perfil }: { perfil: string }) {
-  const hoy = hoyIso();
+// Con desde/hasta (Dashboard con un solo jugador) usa ese período y no muestra sus propios botones.
+export default function FichaJugador({ perfil, desde: desdeFijo, hasta: hastaFijo }: { perfil: string; desde?: string; hasta?: string }) {
+  const hoy = hastaFijo ?? hoyIso();
   const [periodo, setPeriodo] = useState<'temporada' | '30' | '90'>('temporada');
-  const desde = periodo === 'temporada' ? inicioTemporada(hoy) : iso(sumarDias(desdeIso(hoy), -Number(periodo) + 1));
+  const desde = desdeFijo ?? (periodo === 'temporada' ? inicioTemporada(hoy) : iso(sumarDias(desdeIso(hoy), -Number(periodo) + 1)));
   const [ficha, setFicha] = useState<Ficha | null>(null);
   const [error, setError] = useState('');
   const { lista: partes } = usePartes('2000-01-01', perfil);   // historial completo de partes
@@ -45,12 +47,12 @@ export default function FichaJugador({ perfil }: { perfil: string }) {
   return (
     <section className="card ficha-jugador" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 12 }}>
       <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
-        <strong style={{ fontSize: 16 }}>Ficha</strong>
-        <div className="row" role="group" aria-label="Período" style={{ gap: 4 }}>
+        <strong style={{ fontSize: 16 }}>Ficha{desdeFijo ? ` · del ${ddmm(desde)} al ${ddmm(hoy)}` : ''}</strong>
+        {!desdeFijo && <div className="row" role="group" aria-label="Período" style={{ gap: 4 }}>
           {([['temporada', 'Temporada'], ['30', '30 días'], ['90', '90 días']] as const).map(([k, t]) => (
             <button key={k} type="button" className="chip" aria-pressed={periodo === k} onClick={() => setPeriodo(k)}>{t}</button>
           ))}
-        </div>
+        </div>}
       </div>
       {error && <p className="notice notice-error" role="alert" style={{ margin: 0 }}>{error}</p>}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 10 }}>
@@ -62,6 +64,30 @@ export default function FichaJugador({ perfil }: { perfil: string }) {
           </div>
         ))}
       </div>
+
+      {partes && (() => {
+        // Disponibilidad día por día en el período, según los partes vigentes de cada día
+        const cuenta: Record<Disp, number> = { disponible: 0, adaptado_partido: 0, adaptado_sin: 0, fuera: 0 };
+        diasEntre(desde, hoy).forEach((d) => { const v = vigentes(partes, d)[0]; cuenta[v ? dispDe(v) : 'disponible']++; });
+        const hoyV = vigentes(partes, hoy)[0]; const estado: Disp = hoyV ? dispDe(hoyV) : 'disponible';
+        return (
+          <div className="stack" style={{ gap: 6 }}>
+            <div className="row" style={{ gap: 8 }}>
+              <strong className="small">Disponibilidad en el período</strong>
+              <span className="pill" style={{ fontSize: 12, background: DISP[estado].bg, color: DISP[estado].fg }}>{desdeFijo && hoy !== hoyIso() ? `El ${ddmm(hoy)}` : 'Hoy'}: {DISP[estado].corto}</span>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(130px, 1fr))', gap: 8 }}>
+              {(Object.keys(cuenta) as Disp[]).map((k) => (
+                <div key={k} style={{ padding: '8px 10px', borderRadius: 10, background: DISP[k].bg, color: DISP[k].fg, textAlign: 'center' }}>
+                  <div className="display" style={{ fontSize: 26 }}>{cuenta[k]}</div>
+                  <div className="xs" style={{ fontWeight: 600 }}>{DISP[k].nombre}</div>
+                </div>
+              ))}
+            </div>
+            <span className="xs muted">Días del período en cada estado, según los partes de fisio.</span>
+          </div>
+        );
+      })()}
 
       <div className="stack" style={{ gap: 6 }}>
         <strong className="small">Partes de fisio y lesiones</strong>
