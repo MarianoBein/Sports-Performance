@@ -4,6 +4,7 @@ import { DIAS_CORTOS, MESES, desdeIso, hoyIso } from '../../lib/calendario';
 import { BREAKS_SUGERIDOS, esquema, nuevoId, textoPregunta, type Ejercicio, type Item } from '../../lib/workout';
 import { asignarPrograma, claveDia, fechaDe, lunesIso, sesionesDe, type Programa } from '../../lib/programas';
 import { OBJETIVOS, alternativas, armarPlan, type Objetivo, type Opciones } from '../../lib/armarPlan';
+import { EJEMPLO, importarPlan, instrucciones, type Resultado } from '../../lib/importarPlan';
 import { useSesion } from '../../lib/sesion';
 import Dialogo from '../../components/Dialogo';
 import EditorItem from './EditorItem';
@@ -21,6 +22,7 @@ export default function Programas({ biblioteca, onBibliotecaCambio }: { bibliote
   const [aviso, setAviso] = useState('');
   const [error, setError] = useState('');
   const [armando, setArmando] = useState(false);
+  const [importando, setImportando] = useState(false);
   const { esDueno } = useSesion();   // «Armar plan» en prueba: solo lo ve el dueño de la plataforma
 
   const cargar = useCallback(async () => {
@@ -44,6 +46,7 @@ export default function Programas({ biblioteca, onBibliotecaCambio }: { bibliote
           Programas guardados para usar cuando haga falta (por ejemplo, la vuelta de un esguince de tobillo).
           Se arman por semanas y días, sin fechas. Al asignarlo, se copia a los días del jugador o grupo, antes o después de su entreno, y ahí lo podés ajustar sin tocar el programa.
         </p>
+        {esDueno && <button type="button" className="btn btn-dark" onClick={() => setImportando(true)} title="Solo lo ves vos">📋 Importar plan</button>}
         {esDueno && <button type="button" className="btn btn-dark" onClick={() => setArmando(true)} title="En prueba: solo lo ves vos">✨ Armar plan</button>}
         <button type="button" className="btn btn-primary" onClick={() => setAbierto(vacio())}>+ Nuevo programa</button>
       </div>
@@ -75,8 +78,74 @@ export default function Programas({ biblioteca, onBibliotecaCambio }: { bibliote
         </div>
       )}
       {asignando && <DialogoAsignar programa={asignando} onCerrar={(msg) => { setAsignando(null); if (msg) setAviso(msg); }} />}
+      {importando && <DialogoImportar biblioteca={biblioteca} onCerrar={() => setImportando(false)} onListo={(p) => { setImportando(false); setAbierto(p); }} />}
       {armando && <DialogoArmar biblioteca={biblioteca} onCerrar={() => setArmando(false)} onListo={(p) => { setArmando(false); setAbierto(p); }} />}
     </div>
+  );
+}
+
+// «Importar plan» (solo el dueño): pegás el plan que armaste con Claude y se abre como programa nuevo, sin guardar,
+// para revisarlo en el editor. Nada se guarda ni se asigna hasta que vos lo hagas.
+function DialogoImportar({ biblioteca, onCerrar, onListo }: { biblioteca: Ejercicio[]; onCerrar: () => void; onListo: (p: Programa) => void }) {
+  const [texto, setTexto] = useState('');
+  const [res, setRes] = useState<Resultado | null>(null);
+  const [error, setError] = useState('');
+  const [copiado, setCopiado] = useState('');
+  function revisar(t = texto) {
+    setRes(null); setError('');
+    if (!t.trim()) return;
+    try { setRes(importarPlan(t, biblioteca)); } catch (e) { setError((e as Error).message); }
+  }
+  async function pegar() {
+    try { const t = await navigator.clipboard.readText(); setTexto(t); revisar(t); } catch { setError('No pude leer el portapapeles: pegalo a mano en el cuadro.'); }
+  }
+  function descargarInstrucciones() {
+    const blob = new Blob([instrucciones(biblioteca)], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'Instrucciones para Claude - Importar plan.txt';
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  }
+  async function copiarInstrucciones() {
+    try { await navigator.clipboard.writeText(instrucciones(biblioteca)); setCopiado('Copiadas. Pegalas en las instrucciones de tu proyecto de Claude.'); }
+    catch { setCopiado('No pude copiar: usá «Descargar».'); }
+  }
+  return (
+    <Dialogo titulo="Importar plan" onCerrar={onCerrar} ancho={640}
+      pie={<>
+        <button type="button" className="btn" onClick={onCerrar}>Cancelar</button>
+        <button type="button" id="importar-abrir" className="btn btn-primary" disabled={!res} onClick={() => res && onListo(res.programa)}>Abrir en el editor</button>
+      </>}>
+      <div className="stack" style={{ gap: 12 }}>
+        <p className="small muted" style={{ margin: 0 }}>Pegá el plan que armaste con Claude. Se abre como programa nuevo para que lo revises: no se guarda ni se asigna hasta que vos lo hagas. Solo lo ves vos.</p>
+        <details className="card" style={{ padding: '10px 12px' }}>
+          <summary className="small" style={{ cursor: 'pointer', fontWeight: 600 }}>Instrucciones para tu proyecto de Claude (formato + tu biblioteca)</summary>
+          <div className="stack" style={{ gap: 8, paddingTop: 8 }}>
+            <span className="small">Subí este archivo (o pegá el texto) en las instrucciones de tu proyecto «Planificación» de Claude. Así Claude escribe el plan en el formato que la app entiende y con los nombres de tus ejercicios. Volvé a descargarlo cuando sumes ejercicios.</span>
+            <div className="row" style={{ gap: 8 }}>
+              <button type="button" className="btn btn-sm" onClick={descargarInstrucciones}>Descargar (.txt)</button>
+              <button type="button" className="btn btn-sm" onClick={copiarInstrucciones}>Copiar</button>
+            </div>
+            {copiado && <span className="xs muted">{copiado}</span>}
+            <pre className="xs" style={{ margin: 0, whiteSpace: 'pre-wrap', background: 'var(--bg)', padding: 8, borderRadius: 8, maxHeight: 180, overflow: 'auto' }}>{EJEMPLO}</pre>
+          </div>
+        </details>
+        <div className="row" style={{ gap: 8 }}>
+          <button type="button" className="btn btn-sm" onClick={pegar}>📋 Pegar del portapapeles</button>
+        </div>
+        <textarea id="importar-texto" className="input" rows={10} value={texto} placeholder={'PROGRAMA: …\nSEMANAS: …\n\nSEMANA 1\nLUNES\n# Bloque principal\n- Barbell Back Squat | 4x5 @ 80'}
+          onChange={(e) => { setTexto(e.target.value); setRes(null); setError(''); }} onBlur={() => revisar()}
+          style={{ height: 'auto', padding: 10, fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 13, resize: 'vertical' }} />
+        <button type="button" className="btn" style={{ alignSelf: 'flex-start' }} onClick={() => revisar()} disabled={!texto.trim()}>Revisar</button>
+        {error && <p className="notice notice-error" role="alert" style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{error}</p>}
+        {res && (
+          <div className="notice notice-ok" role="status" style={{ margin: 0, display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <strong>{res.programa.nombre}</strong>
+            <span className="small">{res.programa.semanas} semana{res.programa.semanas === 1 ? '' : 's'} · {res.sesiones} sesion{res.sesiones === 1 ? '' : 'es'} · {res.ejercicios} ejercicios</span>
+            {res.parecidos.length > 0 && <span className="small">Los tomé por el más parecido de tu biblioteca: {res.parecidos.map(([a, b]) => `«${a}» → ${b}`).join(' · ')}</span>}
+            {res.sinBiblioteca.length > 0 && <span className="small" style={{ color: '#8E1022' }}>⚠ No están en tu biblioteca (quedan con ese nombre; cambialos con ↻ en el editor): {res.sinBiblioteca.join(' · ')}</span>}
+          </div>
+        )}
+      </div>
+    </Dialogo>
   );
 }
 

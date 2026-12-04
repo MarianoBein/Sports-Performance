@@ -191,6 +191,24 @@ function Contenido({ datos, hoy, desde, hasta, ventana, elegidos, todos, idsEleg
   const aplica = fila.filter((f) => f.aplica).length;
   const prepHoy = prom(conDato.map((f) => f.prep.hoy));
   const prepMedia = prom(conDato.map((f) => f.prep.media));
+  // Cómo está el grupo hoy (preparación contra la media de cada uno)
+  const reparto = [
+    { k: 'muy', nombre: 'Muy por debajo de su media', color: '#F2546E', js: [] as string[] },
+    { k: 'algo', nombre: 'Algo por debajo', color: '#F5A65B', js: [] as string[] },
+    { k: 'media', nombre: 'En su media', color: '#C9CBD0', js: [] as string[] },
+    { k: 'mejor', nombre: 'Mejor que su media', color: '#7FA8FF', js: [] as string[] },
+    { k: 'sin', nombre: 'No contestó', color: '#4A4E57', js: [] as string[] },
+  ];
+  fila.forEach((f) => {
+    const h = f.prep.hoy, m = f.prep.media;
+    const g = h == null ? (f.aplica ? 'sin' : null) : m == null ? 'media' : h - m <= -1 ? 'muy' : h - m <= -0.5 ? 'algo' : h - m >= 0.5 ? 'mejor' : 'media';
+    if (g) reparto.find((r) => r.k === g)!.js.push(f.j.nombre);
+  });
+  // Preparación media del grupo en los últimos 14 días, con cuántos contestaron cada día
+  const ultimos14 = [...antes(13).reverse(), dia].map((f) => {
+    const vs = elegidos.map((j) => bueno(datos.dia(j.id, f), 'preparacion')).filter((x): x is number => x != null);
+    return { f, v: vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null, n: vs.length };
+  });
   const tendencia = (k: Comp | 'preparacion') => [...antes(6).reverse(), dia].map((f) => prom(elegidos.map((j) => bueno(datos.dia(j.id, f), k))));
   const cargaMedia = prom(fila.map((f) => f.carga7));
   // ACWR del grupo: carga de los últimos 7 días contra el promedio semanal de las últimas 4 semanas (medias por jugador)
@@ -259,10 +277,13 @@ function Contenido({ datos, hoy, desde, hasta, ventana, elegidos, todos, idsEleg
               </span>
               <span style={{ fontSize: 12, color: '#C9CBD0' }}>{conDato.length} de {aplica || elegidos.length} respondieron · promedio de sueño, fatiga, estrés y dolor</span>
             </div>
-            <div style={{ width: 240, maxWidth: '100%' }}><Linea vals={tendencia('preparacion')} color="#F2546E" alto={52} etiqueta="Preparación de los últimos 7 días" /></div>
           </div>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: 8 }}>
             {COMPONENTES.map((c, i) => <Tarjeta key={c.k} c={c} i={i} />)}
+          </div>
+          <div className="row" style={{ gap: 16, alignItems: 'stretch', marginTop: 4 }}>
+            <Reparto grupos={reparto} />
+            <Tendencia14 dias={ultimos14} hoyLabel={dia === hoy ? 'hoy' : ddmm(dia)} />
           </div>
         </section>
         <section aria-label="Carga semana" style={{ flex: '1 1 260px', minWidth: 0, background: '#B3122E', color: '#fff', borderRadius: 18, padding: '16px 18px', display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -397,6 +418,77 @@ function Contenido({ datos, hoy, desde, hasta, ventana, elegidos, todos, idsEleg
         <span className="xs muted">«—» = no contestó: no cuenta como cero. Esfuerzo = RPE × minutos del día, se va llenando a medida que cargan el RPE (en rojo si el RPE es 9 o más). Todas las escalas de wellness van de 1 a 5 con 5 = mejor. La carga de 7 días se marca cuando supera en 30 % su promedio semanal de las últimas 4 semanas. Tocá un nombre para ver solo a ese jugador.</span>
       </section>
     </>
+  );
+}
+
+// ---------- Preparación: reparto del grupo y últimos 14 días ----------
+function Reparto({ grupos }: { grupos: { k: string; nombre: string; color: string; js: string[] }[] }) {
+  const total = grupos.reduce((a, g) => a + g.js.length, 0);
+  return (
+    <div style={{ flex: '1 1 220px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.8, color: '#C9CBD0' }}>CÓMO ESTÁ EL GRUPO HOY</span>
+      <div role="img" aria-label={grupos.map((g) => `${g.nombre}: ${g.js.length}`).join(', ')} style={{ display: 'flex', height: 14, borderRadius: 7, overflow: 'hidden', background: '#2A2D33' }}>
+        {total > 0 && grupos.filter((g) => g.js.length).map((g) => <span key={g.k} title={`${g.nombre}: ${g.js.join(', ')}`} style={{ width: `${g.js.length / total * 100}%`, background: g.color }} />)}
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
+        {grupos.map((g) => (
+          <span key={g.k} title={g.js.join(', ')} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 12.5, color: g.js.length ? '#E4E5E8' : '#7D818A' }}>
+            <span style={{ width: 10, height: 10, borderRadius: 3, background: g.color, flex: 'none' }} />
+            <span style={{ flex: 1 }}>{g.nombre}</span>
+            <strong style={{ fontVariantNumeric: 'tabular-nums', color: g.js.length ? '#fff' : '#7D818A' }}>{g.js.length}</strong>
+          </span>
+        ))}
+      </div>
+      <span style={{ fontSize: 11, color: '#9DA1A8' }}>Cada jugador comparado con su propia media. Pasá el dedo o el mouse para ver los nombres.</span>
+    </div>
+  );
+}
+function Tendencia14({ dias, hoyLabel }: { dias: { f: string; v: number | null; n: number }[]; hoyLabel: string }) {
+  const W = 400, H = 190, izq = 30, der = 12, arr = 22, abj = 30;
+  const vals = dias.map((d) => d.v).filter((v): v is number => v != null);
+  // Escala con zoom alrededor de los datos (de a medio punto) para que se vean las subidas y bajadas
+  const lo = vals.length ? Math.max(1, Math.floor((Math.min(...vals) - 0.3) * 2) / 2) : 1;
+  const hi = vals.length ? Math.min(5, Math.ceil((Math.max(...vals) + 0.3) * 2) / 2) : 5;
+  const marcas: number[] = []; for (let v = lo; v <= hi + 1e-9; v += 0.5) marcas.push(Math.round(v * 2) / 2);
+  const x = (i: number) => izq + i * (W - izq - der) / (dias.length - 1);
+  const y = (v: number) => arr + (hi - v) / (hi - lo || 1) * (H - arr - abj);
+  const media = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+  const pts = dias.map((d, i) => (d.v == null ? null : [x(i), y(d.v)] as const));
+  // La línea se corta en los días sin respuestas: un día sin datos no es un cero
+  const tramos: string[] = []; let actual: string[] = [];
+  pts.forEach((p) => { if (p) actual.push(`${p[0].toFixed(1)},${p[1].toFixed(1)}`); else if (actual.length) { tramos.push(actual.join(' ')); actual = []; } });
+  if (actual.length) tramos.push(actual.join(' '));
+  return (
+    <div style={{ flex: '2 1 320px', minWidth: 0, display: 'flex', flexDirection: 'column', gap: 4 }}>
+      <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: 0.8, color: '#C9CBD0' }}>ÚLTIMOS 14 DÍAS · PREPARACIÓN MEDIA DEL GRUPO</span>
+      <svg role="img" aria-label={`Preparación media de los últimos 14 días${media != null ? `; media ${fmt(media, 1)}` : ''}`} viewBox={`0 0 ${W} ${H}`} width="100%" style={{ display: 'block', maxWidth: 460 }}>
+        {marcas.map((v) => (
+          <g key={v}><line x1={izq} x2={W - der} y1={y(v)} y2={y(v)} stroke="#2E3138" /><text x={izq - 6} y={y(v) + 4} textAnchor="end" fontSize={12} fill="#7D818A">{fmt(v, 1)}</text></g>
+        ))}
+        {media != null && <line x1={izq} x2={W - der} y1={y(media)} y2={y(media)} stroke="#9DA1A8" strokeDasharray="5 4" />}
+        {tramos.map((t, i) => <polyline key={i} points={t} fill="none" stroke="#F2546E" strokeWidth={2.4} strokeLinejoin="round" />)}
+        {dias.map((d, i) => {
+          if (d.v == null) return <text key={d.f} x={x(i)} y={H - abj + 4} textAnchor="middle" fontSize={12} fill="#5C6069">—</text>;
+          const bajo = media != null && d.v - media <= -0.15;
+          const ultimo = i === dias.length - 1;
+          return (
+            <g key={d.f}>
+              <title>{`${ddmm(d.f)}: ${fmt(d.v, 1)} (${d.n} respondieron)`}</title>
+              <circle cx={x(i)} cy={y(d.v)} r={ultimo ? 5.5 : 4} fill={bajo ? '#F2546E' : '#fff'} stroke="#16181D" strokeWidth={1.5} />
+              {(ultimo || (dias.length - 1 - i) % 3 === 0 || bajo) && <text x={x(i)} y={y(d.v) - 9} textAnchor="middle" fontSize={12} fontWeight={ultimo || bajo ? 700 : 500} fill={bajo ? '#FF8A9B' : '#E4E5E8'}>{fmt(d.v, 1)}</text>}
+            </g>
+          );
+        })}
+        {dias.map((d, i) => ((dias.length - 1 - i) % 3 === 0) && (
+          <text key={`l${d.f}`} x={x(i)} y={H - 8} textAnchor="middle" fontSize={12} fill={i === dias.length - 1 ? '#fff' : '#9DA1A8'} fontWeight={i === dias.length - 1 ? 700 : 400}>{i === dias.length - 1 ? hoyLabel : ddmm(d.f)}</text>
+        ))}
+      </svg>
+      <span style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 14px', fontSize: 12, color: '#C9CBD0' }}>
+        {media != null && <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><svg width="22" height="4" aria-hidden="true"><line x1="0" x2="22" y1="2" y2="2" stroke="#9DA1A8" strokeWidth="2" strokeDasharray="5 4" /></svg>Media de las 2 semanas: <strong style={{ color: '#fff' }}>{fmt(media, 1)}</strong></span>}
+        <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><span style={{ width: 9, height: 9, borderRadius: '50%', background: '#F2546E' }} />Día por debajo de esa media</span>
+      </span>
+      <span style={{ fontSize: 11, color: '#9DA1A8' }}>Cada punto es el promedio de los que contestaron ese día (escala de 1 a 5, 5 = mejor). Tocá un punto para ver cuántos contestaron. «—» = nadie contestó.</span>
+    </div>
   );
 }
 
