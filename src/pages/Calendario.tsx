@@ -293,7 +293,7 @@ export default function Calendario() {
     const t = TIPOS[a.tipo];
     const relleno = a.todo_el_dia || a.es_partido;
     return (
-      <button key={a.id} type="button" aria-pressed={sel.includes(a.id)} onClick={(e) => clicActividad(e, a)} onDoubleClick={(e) => { e.stopPropagation(); setDetalle(a); }}
+      <button key={a.id} type="button" aria-pressed={sel.includes(a.id)} onClick={(e) => clicActividad(e, a)} onDoubleClick={(e) => { e.stopPropagation(); if (puedeEditarAct(a)) setForm({ actividad: a }); else setDetalle(a); }}
         {...arrastrable(a)} {...pulsacionLarga(a)}
         style={{ width: '100%', minHeight: 24, cursor: puedeCrear && !tactil && puedeEditarAct(a) ? 'grab' : 'pointer', opacity: arrastre?.ids.includes(a.id) ? 0.5 : 1, border: 0, borderRadius: 6, padding: '2px 6px', display: 'flex', alignItems: 'center', gap: 5, font: `${a.es_partido ? 700 : 500} 12px Inter, sans-serif`, textAlign: 'left', background: sel.includes(a.id) ? '#16181D' : relleno ? t.bg : 'transparent', color: sel.includes(a.id) ? '#fff' : relleno ? t.fg : 'var(--ink)' }}>
         {!a.todo_el_dia && <span style={{ flex: 'none', width: 7, height: 7, borderRadius: 4, background: t.color }} />}
