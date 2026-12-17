@@ -107,7 +107,7 @@ export default function Inicio() {
           <span className="btn btn-primary" style={{ pointerEvents: 'none' }}>Responder</span>
         </Link>
       )}
-      {estado?.rpe_toca && !estado.rpe_hecho && (
+      {estado?.rpe_toca && !estado.rpe_hecho && estado.rpe_disponible && (
         <Link to="/rpe" className="card" style={{ padding: 16, textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 14, boxShadow: 'inset 4px 0 0 #C8162B, 0 1px 2px rgba(22,24,29,.06)' }}>
           <span style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: 2 }}>
             <strong style={{ fontSize: 17 }}>¿Qué tan duro fue hoy?</strong>
@@ -115,6 +115,12 @@ export default function Inicio() {
           </span>
           <span className="btn btn-primary" style={{ pointerEvents: 'none' }}>Responder</span>
         </Link>
+      )}
+      {estado?.rpe_toca && !estado.rpe_hecho && !estado.rpe_disponible && (
+        <div className="row small" style={{ gap: 6, padding: '0 4px' }}>
+          <span className="muted">¿Ya terminaste de entrenar?</span>
+          <Link to="/rpe?dia=hoy" style={{ color: 'var(--accent)', fontWeight: 600 }}>Cargar el RPE de hoy</Link>
+        </div>
       )}
       {estado?.es_jugador && (
         <div className="row small" style={{ gap: 6, padding: '0 4px' }}>
